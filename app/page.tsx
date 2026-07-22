@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { NovelNetwork } from "./NovelNetwork";
 
-type Book = {
+export type Book = {
   id: string;
   title: string;
   author: string;
@@ -134,6 +135,8 @@ export default function Home() {
   const [searchRun, setSearchRun] = useState(1);
   const [resultLimit, setResultLimit] = useState(3);
   const [sort, setSort] = useState("match");
+  const [viewMode, setViewMode] = useState<"list" | "network">("network");
+  const [archivedRecommendations, setArchivedRecommendations] = useState<Record<string, "favorite" | "uninterested">>({});
   const [toast, setToast] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
@@ -153,10 +156,14 @@ export default function Home() {
       const savedFavs = localStorage.getItem("miwen-favorites");
       const savedFeedback = localStorage.getItem("miwen-feedback");
       const savedTags = localStorage.getItem("miwen-custom-tags");
+      const savedArchived = localStorage.getItem("miwen-archived-recommendations");
+      const savedView = localStorage.getItem("miwen-result-view");
       const savedConfig = sessionStorage.getItem("miwen-agent-config");
       if (savedFavs) setFavorites(new Set(JSON.parse(savedFavs)));
       if (savedFeedback) setFeedback(JSON.parse(savedFeedback));
       if (savedTags) setCustomTags(JSON.parse(savedTags));
+      if (savedArchived) setArchivedRecommendations(JSON.parse(savedArchived));
+      if (savedView === "list" || savedView === "network") setViewMode(savedView);
       if (savedConfig) setConfig({ ...defaultConfig, ...JSON.parse(savedConfig), apiKey: "" });
     } catch {
       // Keep the app usable when storage is unavailable.
@@ -170,6 +177,11 @@ export default function Home() {
   }, [favorites, feedback, customTags]);
 
   useEffect(() => {
+    localStorage.setItem("miwen-archived-recommendations", JSON.stringify(archivedRecommendations));
+    localStorage.setItem("miwen-result-view", viewMode);
+  }, [archivedRecommendations, viewMode]);
+
+  useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, agentThinking]);
 
@@ -180,14 +192,14 @@ export default function Home() {
   }, [toast]);
 
   const rankedBooks = useMemo(() => {
-    const copy = books.map((book) => ({
+    const copy = books.filter((book) => !archivedRecommendations[book.id]).map((book) => ({
       ...book,
       match: scoreFor(book, selectedTags, feedback[book.id], favorites.has(book.id)),
     }));
     if (sort === "match") copy.sort((a, b) => b.match - a.match);
     if (sort === "length") copy.sort((a, b) => Number.parseFloat(a.meta) - Number.parseFloat(b.meta));
     return copy;
-  }, [selectedTags, feedback, favorites, sort, searchRun]);
+  }, [selectedTags, feedback, favorites, archivedRecommendations, sort, searchRun]);
 
   const profileTags = useMemo(() => {
     const learned = Object.values(customTags).flat();
@@ -232,6 +244,22 @@ export default function Home() {
       }
       return next;
     });
+  }
+
+  function archiveRecommendation(id: string, destination: "favorite" | "uninterested") {
+    setArchivedRecommendations((current) => ({ ...current, [id]: destination }));
+    if (destination === "favorite") {
+      setFavorites((current) => new Set([...current, id]));
+      setToast("已收入收藏，之后的推荐会跳过这本书");
+    } else {
+      setFeedback((current) => ({ ...current, [id]: "down" }));
+      setToast("已标记不感兴趣，之后不再推荐");
+    }
+  }
+
+  function restoreArchivedRecommendations() {
+    setArchivedRecommendations({});
+    setToast("已恢复隐藏的推荐节点");
   }
 
   function giveFeedback(id: string, value: Feedback) {
@@ -388,15 +416,26 @@ export default function Home() {
               <h2>Agent 为你挑出的故事</h2>
               <p>综合标签、书架与最近反馈排序，共发现 <b>128</b> 条候选线索</p>
             </div>
-            <label className="sort-select">
-              <span>排序</span>
-              <select value={sort} onChange={(event) => setSort(event.target.value)}>
-                <option value="match">匹配度最高</option>
-                <option value="length">篇幅更短</option>
-              </select>
-            </label>
+            <div className="results-controls">
+              <div className="view-switch" role="group" aria-label="结果展示方式">
+                <button className={viewMode === "network" ? "active" : ""} type="button" onClick={() => setViewMode("network")} aria-pressed={viewMode === "network"}><span>⌘</span> 关系网络</button>
+                <button className={viewMode === "list" ? "active" : ""} type="button" onClick={() => setViewMode("list")} aria-pressed={viewMode === "list"}><span>☷</span> 条目</button>
+              </div>
+              {viewMode === "list" && (
+                <label className="sort-select">
+                  <span>排序</span>
+                  <select value={sort} onChange={(event) => setSort(event.target.value)}>
+                    <option value="match">匹配度最高</option>
+                    <option value="length">篇幅更短</option>
+                  </select>
+                </label>
+              )}
+            </div>
           </div>
 
+          {viewMode === "network" ? (
+            <NovelNetwork books={rankedBooks} selectedTags={selectedTags} onArchive={archiveRecommendation} onRestore={restoreArchivedRecommendations} />
+          ) : <>
           <div className="book-list">
             {rankedBooks.slice(0, resultLimit).map((book, index) => (
               <article className={`book-card ${feedback[book.id] === "down" ? "deprioritized" : ""}`} key={book.id}>
@@ -455,6 +494,7 @@ export default function Home() {
           ) : (
             <p className="end-note">这轮演示结果已经到底了。调整标签或告诉 Agent 新条件，可以得到另一组排序。</p>
           )}
+          </>}
         </div>
 
         <aside className="agent-panel">
@@ -565,6 +605,7 @@ export default function Home() {
               <div><span className="memory-symbol positive">＋</span><div><strong>长期偏好</strong><p>女性成长、世界探索、弱感情线、设定推动剧情</p></div><button type="button" onClick={() => setToast("编辑功能将在接入账户后开放")}>编辑</button></div>
               <div><span className="memory-symbol session">◌</span><div><strong>本次意图</strong><p>{[...selectedTags].join("、") || "尚未选择标签"}</p></div><button type="button" onClick={() => { setSelectedTags(new Set()); setToast("已清空本次意图"); }}>清空</button></div>
               <div><span className="memory-symbol negative">−</span><div><strong>减少推荐</strong><p>男主中心、纯恋爱拉扯、长期不推进的慢热开篇</p></div><button type="button" onClick={() => setToast("已保留当前排除项")}>管理</button></div>
+              <div><span className="memory-symbol archived">↘</span><div><strong>已归档推荐</strong><p>{Object.keys(archivedRecommendations).length ? `${Object.keys(archivedRecommendations).length} 本书已通过拖拽退出推荐流` : "还没有通过拖拽隐藏的书"}</p></div><button type="button" disabled={!Object.keys(archivedRecommendations).length} onClick={restoreArchivedRecommendations}>恢复</button></div>
             </div>
             <button className="primary-button compact full-width" type="button" onClick={() => setMemoryOpen(false)}>知道了</button>
           </section>
