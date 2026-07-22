@@ -42,11 +42,18 @@ if not exist "node_modules\vinext\package.json" (
 )
 
 echo.
-echo [Miwen] Starting locally at http://localhost:3000
+echo [Miwen] Starting locally at http://127.0.0.1:41757
 echo Keep this window open while using the app. Press Ctrl+C to stop.
 echo.
 
-start "" /b cmd /c "timeout /t 3 /nobreak >nul & start http://localhost:3000"
-call npm.cmd run dev
+powershell.exe -NoProfile -Command "$client = New-Object Net.Sockets.TcpClient; try { $client.Connect('127.0.0.1', 41757); exit 1 } catch { exit 0 } finally { $client.Dispose() }"
+if errorlevel 1 (
+  echo [Miwen] The app is already running. Opening it now...
+  start "" http://127.0.0.1:41757
+  exit /b 0
+)
+
+start "" /b powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0scripts\open-local-when-ready.ps1"
+call npm.cmd run local
 
 endlocal
