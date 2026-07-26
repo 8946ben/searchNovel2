@@ -7,7 +7,9 @@
   },
   "scripts": {
     "dev": "vinext dev",
-    "local": "vinext dev --host 127.0.0.1 --port 41757 --strictPort",
+    "local": "node scripts/local-runner.mjs",
+    "local:web": "vinext dev --hostname 127.0.0.1 --port 41757",
+    "local:data": "node scripts/local-data-service.mjs",
     "build": "vinext build",
     "start": "vinext start",
     "test": "npm run build && node --test tests/rendered-html.test.mjs",
@@ -17,6 +19,7 @@
   "dependencies": {
     "drizzle-orm": "0.45.2",
     "next": "16.2.6",
+    "playwright-core": "^1.54.1",
     "react": "19.2.6",
     "react-dom": "19.2.6"
   },
